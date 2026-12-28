@@ -1,21 +1,35 @@
 #!/bin/bash
+set -euo pipefail
 
-sudo su
+# Must run as root (apt, sysctl and hugepage configuration require it)
+if [[ $EUID -ne 0 ]]; then
+    echo "This script must be run as root. Try: sudo bash $0" >&2
+    exit 1
+fi
 
-apt update && sudo apt upgrade -y
+export DEBIAN_FRONTEND=noninteractive
 
-apt install -y git build-essential cmake libuv1-dev libssl-dev libhwloc-dev
+# Update system and install dependencies
+apt-get update
+apt-get upgrade -y
+apt-get install -y git build-essential cmake libuv1-dev libssl-dev libhwloc-dev
 
+# Clone XMRig (fail early if the directory already exists)
+if [[ -e xmrig ]]; then
+    echo "Directory 'xmrig' already exists. Remove or rename it and run again." >&2
+    exit 1
+fi
 git clone --depth 1 --branch v6.27.0 https://github.com/xmrig/xmrig.git
 
 cd xmrig
 
-mkdir build && cd build
-
+# Build
+mkdir -p build
+cd build
 cmake ..
+make -j"$(nproc)"
 
-make -j$(nproc)
-
+# Write configuration
 cat > config.json <<'EOF'
 {
     "autosave": true,
@@ -35,6 +49,8 @@ cat > config.json <<'EOF'
 }
 EOF
 
+# Allocate huge pages (1280 x 2 MB = 2.5 GB of RAM)
 sysctl -w vm.nr_hugepages=1280
 
+# Start XMRig
 ./xmrig -c config.json
